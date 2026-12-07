@@ -10,6 +10,7 @@ from app.schemas import (
     BikeCreateRequest,
     BikeGpsRequest,
     BikeResponse,
+    BikeStatusRequest,
     BikeUpdateRequest,
 )
 
@@ -48,6 +49,20 @@ def create_bike(
             ) from None
         raise
 
+    db.refresh(bike)
+    return _bike_response(db, bike)
+
+
+@router.put("/{bike_id}/status", response_model=BikeResponse)
+def update_bike_status(
+    bike_id: int,
+    payload: BikeStatusRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> BikeResponse:
+    bike = _get_bike(db, bike_id)
+    bike.status = payload.status
+    db.commit()
     db.refresh(bike)
     return _bike_response(db, bike)
 
@@ -175,6 +190,7 @@ def _bike_response(db: Session, bike: Bike) -> BikeResponse:
         id=bike.id,
         name=bike.name,
         bike_number=bike.bike_number,
+        status=bike.status,
         gps_code=bike.gps_code,
         latitude=gps_device.latitude if gps_device and gps_device.is_active else None,
         longitude=(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/bike_service.dart';
 
@@ -49,15 +50,22 @@ class _HubungkanGPSScreenState extends State<HubungkanGPSScreen> {
           key: formKey,
           child: TextFormField(
             autofocus: true,
+            initialValue: 'GPS-',
             decoration: const InputDecoration(
               labelText: 'Kode/serial GPS',
               hintText: 'Contoh: GPS-001',
             ),
             textCapitalization: TextCapitalization.characters,
             maxLength: 120,
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Kode GPS wajib diisi'
-                : null,
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'Kode GPS wajib diisi';
+              }
+              if (value.trim().toUpperCase() == 'GPS-') {
+                return 'Masukkan angka setelah GPS-';
+              }
+              return null;
+            },
             onSaved: (value) => code = value!.trim().toUpperCase(),
           ),
         ),
@@ -81,16 +89,54 @@ class _HubungkanGPSScreenState extends State<HubungkanGPSScreen> {
     if (gpsCode == null || !mounted) return;
 
     try {
-      await _bikeService.registerGpsDevice(gpsCode);
+      final device = await _bikeService.registerGpsDevice(gpsCode);
       await _loadDevices();
-      if (mounted) {
-        _showMessage(
-          'GPS dummy diaktifkan. Koordinat uji Yogyakarta sudah disiapkan.',
-        );
+      if (mounted && device.deviceToken != null) {
+        await _showDeviceToken(device.code, device.deviceToken!);
       }
     } on BikeApiException catch (error) {
       if (mounted) _showMessage(error.message);
     }
+  }
+
+  Future<void> _rotateDeviceToken(GpsDevice device) async {
+    try {
+      final updated = await _bikeService.rotateGpsDeviceToken(device.id);
+      if (mounted && updated.deviceToken != null) {
+        await _showDeviceToken(updated.code, updated.deviceToken!);
+      }
+    } on BikeApiException catch (error) {
+      if (mounted) _showMessage(error.message);
+    }
+  }
+
+  Future<void> _showDeviceToken(String code, String token) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Token perangkat GPS'),
+        content: SelectableText(
+          'Simpan token ini ke firmware ESP32 untuk $code. '
+          'Token hanya ditampilkan pada kesempatan ini.\n\n$token',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: token));
+              if (context.mounted) {
+                Navigator.pop(context);
+                _showMessage('Token berhasil disalin.');
+              }
+            },
+            child: const Text('Salin'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Selesai'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _deleteDevice(GpsDevice device) async {
@@ -186,15 +232,25 @@ class _HubungkanGPSScreenState extends State<HubungkanGPSScreen> {
                     ),
                     title: Text(device.code),
                     subtitle: Text(
-                      'Aktif · Lokasi uji: '
-                      '${device.latitude}, ${device.longitude}\n'
+                      'Aktif · Lokasi: '
+                      '${device.hasLocation ? '${device.latitude}, ${device.longitude}' : 'Menunggu sinyal GPS'}\n'
                       '${connectedTo == null ? 'Belum terhubung ke sepeda' : 'Terhubung ke sepeda $connectedTo'}',
                     ),
                     isThreeLine: true,
-                    trailing: IconButton(
-                      tooltip: 'Hapus kode GPS',
-                      onPressed: () => _deleteDevice(device),
-                      icon: const Icon(Icons.delete_outline),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Ganti token alat',
+                          onPressed: () => _rotateDeviceToken(device),
+                          icon: const Icon(Icons.key),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus kode GPS',
+                          onPressed: () => _deleteDevice(device),
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ],
                     ),
                   ),
                 );

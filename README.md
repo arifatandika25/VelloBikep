@@ -60,23 +60,45 @@ the submitted password.
 
 - `GET /api/v1/bikes` — list registered bikes.
 - `POST /api/v1/bikes` — add a bike with a required `name` and unique
-  `bike_number` of exactly four digits (for example, `0001`).
+  `bike_number` of exactly four digits (for example, `0001`). New bikes start
+  with the `available` status.
 - `PUT /api/v1/bikes/{id}` — edit its name or number.
+- `PUT /api/v1/bikes/{id}/status` — set the status to `available` or `rented`.
 - `PUT /api/v1/bikes/{id}/gps` and `DELETE /api/v1/bikes/{id}/gps` — connect
   or disconnect a registered GPS code.
 - `DELETE /api/v1/bikes/{id}` — delete the bike.
 - `GET /api/v1/gps` — list registered GPS devices and their assigned bike.
-- `POST /api/v1/gps` — activate a unique GPS code. In testing, the backend
-  assigns a stable sample coordinate around Yogyakarta automatically.
+- `POST /api/v1/gps` — register a unique GPS code. The response includes a
+  device token shown only at registration; keep it private.
+- `POST /api/v1/gps/location` — accept a device location using its bearer
+  token. The JSON body contains `gps_code`, `latitude`, and `longitude`.
+- `POST /api/v1/gps/{id}/token` — rotate a device token if it needs to be
+  replaced. The new token is shown only in this response.
 - `DELETE /api/v1/gps/{id}` — delete a GPS code after it has been disconnected
   from its bike.
 
-The map polls bike locations every five seconds. Sample coordinates are static,
-not live GPS readings; replace them with device-reported coordinates when
-physical trackers are available.
+Register the GPS code from the app/admin API, then save the returned device
+token in the device firmware. For an ESP32 DevKit with a NEO-6M, the example
+firmware is in `firmware/esp32_neo6m/esp32_neo6m.ino`. Install the TinyGPSPlus
+Arduino library, set the Wi-Fi credentials, API base URL, GPS code, and device
+token in that file, then flash it to the ESP32. The example uses UART2 at
+9600 baud (ESP32 GPIO 16 receives the GPS module's TX; GPIO 17 transmits to
+the module's RX). Check the specific board/module power and logic-level
+requirements before wiring.
+
+On the first startup after this update, previously saved GPS coordinates are
+cleared; registered GPS codes remain. For those existing devices, choose
+**Ganti token alat** in the GPS list before configuring the firmware.
+
+The device posts its latest valid coordinates every five seconds. Until it
+gets a GPS fix and reports a location, the bike has no coordinates and will not
+appear at a simulated location on the map. Use HTTPS in production; the ESP32
+example requires the API server's trusted root CA certificate in `ROOT_CA_CERT`
+for HTTPS.
 
 Bike and GPS endpoints require a valid bearer token from login. The database
 creates and updates the required tables automatically when the API starts.
+Existing bikes are migrated with the `available` status.
 
 ## Connect Flutter to the API
 
@@ -94,8 +116,7 @@ computer must be on the same network. Use HTTPS for production deployments.
 ## Google Maps
 
 The home screen map starts centered on Yogyakarta and shows markers for bikes
-with a registered GPS code. Test GPS coordinates are generated automatically
-when a GPS code is activated; they are not readings from physical trackers.
+with a registered GPS code and a location reported by the physical tracker.
 
 Create a Google Maps Platform project, enable billing, and enable **Maps SDK
 for Android** (and **Maps JavaScript API** if running on web). For Android,

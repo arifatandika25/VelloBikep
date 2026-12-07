@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+BikeStatus = Literal["available", "rented"]
 
 
 class RegisterRequest(BaseModel):
@@ -71,6 +75,10 @@ class BikeGpsRequest(BaseModel):
         return value.strip().upper() if isinstance(value, str) else value
 
 
+class BikeStatusRequest(BaseModel):
+    status: BikeStatus
+
+
 class GPSDeviceCreateRequest(BaseModel):
     gps_code: str = Field(min_length=1, max_length=120)
 
@@ -83,18 +91,34 @@ class GPSDeviceCreateRequest(BaseModel):
 class GPSDeviceResponse(BaseModel):
     id: int
     gps_code: str
-    latitude: float
-    longitude: float
+    latitude: float | None
+    longitude: float | None
     is_active: bool
     connected_bike_number: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
 
+class GPSDeviceRegistrationResponse(GPSDeviceResponse):
+    device_token: str
+
+
+class GPSDeviceLocationUpdateRequest(BaseModel):
+    gps_code: str = Field(min_length=1, max_length=120)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+    @field_validator("gps_code", mode="before")
+    @classmethod
+    def normalize_gps_code(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
+
+
 class BikeResponse(BaseModel):
     id: int
     name: str
     bike_number: str
+    status: BikeStatus
     gps_code: str | None
     latitude: float | None
     longitude: float | None

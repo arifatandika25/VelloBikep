@@ -1,14 +1,59 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/bike_service.dart';
 import 'hubungkan_gps_screen.dart';
 import 'sewa_sepeda_screen.dart';
 import '../widgets/fleet_map.dart';
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.user});
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.user, this.bikeService});
 
   final AuthUser user;
+  final BikeService? bikeService;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final BikeService _bikeService = widget.bikeService ?? ApiBikeService();
+  List<Bike> _bikes = [];
+  bool _isLoading = true;
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBikes();
+  }
+
+  Future<void> _loadBikes() async {
+    setState(() => _isLoading = true);
+    try {
+      final bikes = await _bikeService.getBikes();
+      if (mounted) {
+        setState(() {
+          _bikes = bikes;
+          _loadError = null;
+        });
+      }
+    } on BikeApiException catch (error) {
+      if (mounted) setState(() => _loadError = error.message);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _openRental() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => SewaSepedaScreen(bikeService: _bikeService),
+      ),
+    );
+    if (mounted) _loadBikes();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +74,7 @@ class HomeScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Hello, ${user.fullName}',
+                      'Hello, ${widget.user.fullName}',
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
@@ -60,13 +105,49 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 24),
           Row(
             children: [
-              _buildStatCard('20', 'Total Sepeda'),
+              _buildStatCard(_statValue(_bikes.length), 'Total Sepeda'),
               const SizedBox(width: 8),
-              _buildStatCard('5', 'Tersedia'),
+              _buildStatCard(
+                _statValue(
+                  _bikes
+                      .where((bike) => bike.status == BikeStatus.available)
+                      .length,
+                ),
+                'Available',
+                color: const Color(0xFF2F9C89),
+              ),
               const SizedBox(width: 8),
-              _buildStatCard('15', 'Terlambat', color: Colors.red),
+              _buildStatCard(
+                _statValue(
+                  _bikes
+                      .where((bike) => bike.status == BikeStatus.rented)
+                      .length,
+                ),
+                'Rented',
+                color: Colors.red,
+              ),
             ],
           ),
+          if (_loadError != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _loadError!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _loadBikes,
+                  child: const Text('Coba lagi'),
+                ),
+              ],
+            ),
+          ] else if (_isLoading && _bikes.isEmpty) ...[
+            const SizedBox(height: 8),
+            const LinearProgressIndicator(),
+          ],
           const SizedBox(height: 24),
           Row(
             children: [
@@ -75,14 +156,7 @@ class HomeScreen extends StatelessWidget {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF2F9C89),
                   ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const SewaSepedaScreen(),
-                      ),
-                    );
-                  },
+                  onPressed: _openRental,
                   child: const Text(
                     '+ Sewa Sepeda',
                     style: TextStyle(color: Colors.white),
@@ -127,14 +201,15 @@ class HomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Koordinat GPS uji ditentukan otomatis saat kode didaftarkan; '
-            'belum berasal dari alat GPS sungguhan.',
+            'Lokasi peta diperbarui dari alat GPS setelah mendapatkan sinyal.',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
         ],
       ),
     );
   }
+
+  String _statValue(int value) => _isLoading && _bikes.isEmpty ? '…' : '$value';
 
   Widget _buildStatCard(
     String value,

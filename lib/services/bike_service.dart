@@ -5,11 +5,28 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+enum BikeStatus {
+  available,
+  rented;
+
+  String get label => switch (this) {
+    BikeStatus.available => 'Tersedia',
+    BikeStatus.rented => 'Disewa',
+  };
+
+  static BikeStatus fromApi(String value) => switch (value) {
+    'available' => BikeStatus.available,
+    'rented' => BikeStatus.rented,
+    _ => throw const FormatException('Status sepeda tidak valid.'),
+  };
+}
+
 class Bike {
   const Bike({
     required this.id,
     required this.name,
     required this.number,
+    this.status = BikeStatus.available,
     this.gpsCode,
     this.latitude,
     this.longitude,
@@ -18,6 +35,7 @@ class Bike {
   final int id;
   final String name;
   final String number;
+  final BikeStatus status;
   final String? gpsCode;
   final double? latitude;
   final double? longitude;
@@ -27,6 +45,7 @@ class Bike {
       id: json['id'] as int,
       name: json['name'] as String,
       number: json['bike_number'] as String,
+      status: BikeStatus.fromApi(json['status'] as String),
       gpsCode: json['gps_code'] as String?,
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
@@ -44,25 +63,30 @@ class GpsDevice {
     required this.longitude,
     required this.isActive,
     this.connectedBikeNumber,
+    this.deviceToken,
   });
 
   final int id;
   final String code;
-  final double latitude;
-  final double longitude;
+  final double? latitude;
+  final double? longitude;
   final bool isActive;
   final String? connectedBikeNumber;
+  final String? deviceToken;
 
   factory GpsDevice.fromJson(Map<String, dynamic> json) {
     return GpsDevice(
       id: json['id'] as int,
       code: json['gps_code'] as String,
-      latitude: (json['latitude'] as num).toDouble(),
-      longitude: (json['longitude'] as num).toDouble(),
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
       isActive: json['is_active'] as bool,
       connectedBikeNumber: json['connected_bike_number'] as String?,
+      deviceToken: json['device_token'] as String?,
     );
   }
+
+  bool get hasLocation => latitude != null && longitude != null;
 }
 
 class BikeApiException implements Exception {
@@ -81,6 +105,8 @@ abstract interface class BikeService {
 
   Future<GpsDevice> registerGpsDevice(String code);
 
+  Future<GpsDevice> rotateGpsDeviceToken(int id);
+
   Future<void> deleteGpsDevice(int id);
 
   Future<Bike> addBike({required String name, required String number});
@@ -90,6 +116,8 @@ abstract interface class BikeService {
     required String name,
     required String number,
   });
+
+  Future<Bike> setBikeStatus({required int bikeId, required BikeStatus status});
 
   Future<Bike> connectGps({required int bikeId, required String gpsCode});
 
@@ -143,6 +171,8 @@ class ApiBikeService implements BikeService {
           .toList();
     } on TypeError {
       throw const BikeApiException('Data sepeda dari server tidak valid.');
+    } on FormatException {
+      throw const BikeApiException('Data sepeda dari server tidak valid.');
     }
   }
 
@@ -181,9 +211,40 @@ class ApiBikeService implements BikeService {
       hasJsonBody: true,
     );
     try {
-      return GpsDevice.fromJson(
+      final device = GpsDevice.fromJson(
         jsonDecode(response.body) as Map<String, dynamic>,
       );
+      if (device.deviceToken == null) {
+        throw const BikeApiException(
+          'Respons pendaftaran GPS tidak menyertakan token perangkat.',
+        );
+      }
+      return device;
+    } on FormatException {
+      throw const BikeApiException('Respons dari server tidak valid.');
+    } on TypeError {
+      throw const BikeApiException('Data GPS dari server tidak valid.');
+    }
+  }
+
+  @override
+  Future<GpsDevice> rotateGpsDeviceToken(int id) async {
+    final response = await _send(
+      (headers) => _client.post(
+        Uri.parse('$_baseUrl/api/v1/gps/$id/token'),
+        headers: headers,
+      ),
+    );
+    try {
+      final device = GpsDevice.fromJson(
+        jsonDecode(response.body) as Map<String, dynamic>,
+      );
+      if (device.deviceToken == null) {
+        throw const BikeApiException(
+          'Respons penggantian token GPS tidak menyertakan token perangkat.',
+        );
+      }
+      return device;
     } on FormatException {
       throw const BikeApiException('Respons dari server tidak valid.');
     } on TypeError {
@@ -233,6 +294,22 @@ class ApiBikeService implements BikeService {
   }
 
   @override
+  Future<Bike> setBikeStatus({
+    required int bikeId,
+    required BikeStatus status,
+  }) async {
+    final response = await _send(
+      (headers) => _client.put(
+        Uri.parse('$_baseUrl/api/v1/bikes/$bikeId/status'),
+        headers: headers,
+        body: jsonEncode({'status': status.name}),
+      ),
+      hasJsonBody: true,
+    );
+    return _parseBike(response.body);
+  }
+
+  @override
   Future<Bike> connectGps({
     required int bikeId,
     required String gpsCode,
@@ -271,11 +348,20 @@ class ApiBikeService implements BikeService {
   }
 
   Bike _parseBike(String body) {
+    final Object? decoded;
     try {
-      return Bike.fromJson(jsonDecode(body) as Map<String, dynamic>);
+      decoded = jsonDecode(body);
     } on FormatException {
       throw const BikeApiException('Respons dari server tidak valid.');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const BikeApiException('Data sepeda dari server tidak valid.');
+    }
+    try {
+      return Bike.fromJson(decoded);
     } on TypeError {
+      throw const BikeApiException('Data sepeda dari server tidak valid.');
+    } on FormatException {
       throw const BikeApiException('Data sepeda dari server tidak valid.');
     }
   }

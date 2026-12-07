@@ -16,6 +16,7 @@ class _SewaSepedaScreenState extends State<SewaSepedaScreen> {
   late final BikeService _bikeService = widget.bikeService ?? ApiBikeService();
   late final Future<List<Bike>> _bikesFuture;
   String? _selectedBikeNumber;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
@@ -119,11 +120,13 @@ class _SewaSepedaScreenState extends State<SewaSepedaScreen> {
                           );
                         }
 
-                        final bikes = snapshot.data!;
+                        final bikes = snapshot.data!
+                            .where((bike) => bike.status == BikeStatus.available)
+                            .toList();
                         if (bikes.isEmpty) {
                           return const Padding(
                             padding: EdgeInsets.symmetric(vertical: 12),
-                            child: Text('Belum ada sepeda terdaftar.'),
+                            child: Text('Tidak ada sepeda yang tersedia.'),
                           );
                         }
 
@@ -243,14 +246,7 @@ class _SewaSepedaScreenState extends State<SewaSepedaScreen> {
                   borderRadius: BorderRadius.circular(24),
                 ),
               ),
-              onPressed: () {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const SuccessScreen(),
-                  ),
-                );
-              },
+              onPressed: _isSubmitting ? null : _processRental,
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -272,6 +268,44 @@ class _SewaSepedaScreenState extends State<SewaSepedaScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _processRental() async {
+    setState(() => _isSubmitting = true);
+    try {
+      final bikes = await _bikesFuture;
+      Bike? bike;
+      for (final item in bikes) {
+        if (item.status == BikeStatus.available &&
+            (_selectedBikeNumber == null ||
+                item.number == _selectedBikeNumber)) {
+          bike = item;
+          break;
+        }
+      }
+      if (bike == null) {
+        throw const BikeApiException(
+          'Sepeda tidak tersedia lagi. Muat ulang daftar dan pilih sepeda lain.',
+        );
+      }
+      await _bikeService.setBikeStatus(
+        bikeId: bike.id,
+        status: BikeStatus.rented,
+      );
+      if (!mounted) return;
+      await Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const SuccessScreen()),
+      );
+    } on BikeApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   // Widget helper untuk textfield biasa

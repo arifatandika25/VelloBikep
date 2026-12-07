@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'main_screen.dart';
 import 'register_screen.dart';
 import '../services/auth_service.dart';
+import '../services/bike_service.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, this.authService});
+  const LoginScreen({super.key, this.authService, this.bikeService});
 
   final AuthService? authService;
+  final BikeService? bikeService;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -41,7 +43,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (context) => MainScreen(user: session.user)),
+        MaterialPageRoute(
+          builder: (context) =>
+              MainScreen(user: session.user, bikeService: widget.bikeService),
+        ),
       );
     } on AuthException catch (error) {
       if (!mounted) return;

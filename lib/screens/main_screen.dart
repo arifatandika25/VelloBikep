@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/bike_service.dart';
 import 'home_screen.dart';
 import 'pengaturan_screen.dart';
 import 'penyewa_screen.dart';
 import 'sepeda_screen.dart';
 
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key, required this.user});
+  const MainScreen({super.key, required this.user, this.bikeService});
 
   final AuthUser user;
+  final BikeService? bikeService;
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -18,8 +20,8 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
   late final List<Widget> _pages = [
-    HomeScreen(user: widget.user),
-    const SepedaScreen(),
+    HomeScreen(user: widget.user, bikeService: widget.bikeService),
+    SepedaScreen(bikeService: widget.bikeService),
     const PenyewaScreen(),
     PengaturanScreen(user: widget.user),
   ];

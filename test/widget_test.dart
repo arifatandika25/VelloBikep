@@ -12,6 +12,7 @@ import 'package:velobikep/services/auth_service.dart';
 import 'package:velobikep/screens/hubungkan_gps_screen.dart';
 import 'package:velobikep/screens/login_screen.dart';
 import 'package:velobikep/screens/sepeda_screen.dart';
+import 'package:velobikep/screens/sewa_sepeda_screen.dart';
 import 'package:velobikep/services/bike_service.dart';
 import 'package:velobikep/widgets/fleet_map.dart';
 
@@ -41,11 +42,29 @@ class _FakeBikeService implements BikeService {
     final device = GpsDevice(
       id: gpsDevices.length + 1,
       code: code.toUpperCase(),
-      latitude: -7.7956 + gpsDevices.length * 0.001,
-      longitude: 110.3695,
+      latitude: null,
+      longitude: null,
       isActive: true,
+      deviceToken: 'test-device-token',
     );
     gpsDevices.add(device);
+    return device;
+  }
+
+  @override
+  Future<GpsDevice> rotateGpsDeviceToken(int id) async {
+    final index = gpsDevices.indexWhere((device) => device.id == id);
+    final existing = gpsDevices[index];
+    final device = GpsDevice(
+      id: existing.id,
+      code: existing.code,
+      latitude: existing.latitude,
+      longitude: existing.longitude,
+      isActive: existing.isActive,
+      connectedBikeNumber: existing.connectedBikeNumber,
+      deviceToken: 'rotated-test-device-token',
+    );
+    gpsDevices[index] = device;
     return device;
   }
 
@@ -72,9 +91,30 @@ class _FakeBikeService implements BikeService {
       id: id,
       name: name,
       number: number,
+      status: bikes[index].status,
       gpsCode: bikes[index].gpsCode,
       latitude: bikes[index].latitude,
       longitude: bikes[index].longitude,
+    );
+    bikes[index] = bike;
+    return bike;
+  }
+
+  @override
+  Future<Bike> setBikeStatus({
+    required int bikeId,
+    required BikeStatus status,
+  }) async {
+    final index = bikes.indexWhere((bike) => bike.id == bikeId);
+    final existing = bikes[index];
+    final bike = Bike(
+      id: existing.id,
+      name: existing.name,
+      number: existing.number,
+      status: status,
+      gpsCode: existing.gpsCode,
+      latitude: existing.latitude,
+      longitude: existing.longitude,
     );
     bikes[index] = bike;
     return bike;
@@ -91,6 +131,7 @@ class _FakeBikeService implements BikeService {
       id: bikeId,
       name: existing.name,
       number: existing.number,
+      status: existing.status,
       gpsCode: gpsCode,
       latitude: gpsDevices
           .firstWhere((device) => device.code == gpsCode)
@@ -107,7 +148,12 @@ class _FakeBikeService implements BikeService {
   Future<Bike> disconnectGps(int bikeId) async {
     final index = bikes.indexWhere((bike) => bike.id == bikeId);
     final existing = bikes[index];
-    final bike = Bike(id: bikeId, name: existing.name, number: existing.number);
+    final bike = Bike(
+      id: bikeId,
+      name: existing.name,
+      number: existing.number,
+      status: existing.status,
+    );
     bikes[index] = bike;
     return bike;
   }
@@ -160,7 +206,7 @@ class _FakeAuthService implements AuthService {
 }
 
 void main() {
-  testWidgets('registers a GPS with a generated test location', (
+  testWidgets('registers a physical GPS and shows its device token', (
     WidgetTester tester,
   ) async {
     final bikeService = _FakeBikeService();
@@ -171,12 +217,20 @@ void main() {
 
     await tester.tap(find.byTooltip('Tambah kode GPS'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), 'gps-dummy-01');
+    expect(
+      tester.widget<TextFormField>(find.byType(TextFormField)).initialValue,
+      'GPS-',
+    );
+    await tester.enterText(find.byType(TextFormField), 'gps-01');
     await tester.tap(find.text('Aktifkan'));
     await tester.pumpAndSettle();
 
-    expect(find.text('GPS-DUMMY-01'), findsOneWidget);
-    expect(find.textContaining('Lokasi uji:'), findsOneWidget);
+    expect(find.text('GPS-01'), findsOneWidget);
+    expect(find.text('Token perangkat GPS'), findsOneWidget);
+    expect(find.text('Selesai'), findsOneWidget);
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Menunggu sinyal GPS'), findsOneWidget);
     expect(find.textContaining('Belum terhubung ke sepeda'), findsOneWidget);
     expect(bikeService.gpsDevices.single.isActive, isTrue);
   });
@@ -199,7 +253,8 @@ void main() {
     expect(find.text('Sepeda Kota'), findsOneWidget);
     expect(
       find.text(
-        'No. Sepeda 0001\nGPS: Belum terhubung\nLokasi uji: Belum tersedia',
+        'No. Sepeda 0001\nGPS: Belum terhubung\n'
+        'Lokasi GPS: Belum tersedia',
       ),
       findsOneWidget,
     );
@@ -225,7 +280,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('No. Sepeda 0001\nGPS: GPS-123\nLokasi uji: -7.7956, 110.3695'),
+      find.text(
+        'No. Sepeda 0001\nGPS: GPS-123\n'
+        'Lokasi GPS: Belum tersedia',
+      ),
       findsOneWidget,
     );
 
@@ -238,10 +296,44 @@ void main() {
 
     expect(
       find.text(
-        'No. Sepeda 0001\nGPS: Belum terhubung\nLokasi uji: Belum tersedia',
+        'No. Sepeda 0001\nGPS: Belum terhubung\n'
+        'Lokasi GPS: Belum tersedia',
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('changes bike status from its management menu', (
+    WidgetTester tester,
+  ) async {
+    final bikeService = _FakeBikeService();
+    await bikeService.addBike(name: 'Sepeda Kota', number: '0001');
+    await tester.pumpWidget(
+      MaterialApp(home: SepedaScreen(bikeService: bikeService)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Kelola sepeda'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ubah status tersedia/disewa'));
+    await tester.pumpAndSettle();
+
+    expect(bikeService.bikes.single.status, BikeStatus.rented);
+    expect(
+      find.text(
+        'No. Sepeda 0001\nGPS: Belum terhubung\n'
+        'Lokasi GPS: Belum tersedia',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Disewa'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Kelola sepeda'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ubah status tersedia/disewa'));
+    await tester.pumpAndSettle();
+
+    expect(bikeService.bikes.single.status, BikeStatus.available);
   });
 
   testWidgets('edits and deletes a bike from its management menu', (
@@ -266,7 +358,8 @@ void main() {
     expect(find.text('Sepeda Baru'), findsOneWidget);
     expect(
       find.text(
-        'No. Sepeda 0002\nGPS: Belum terhubung\nLokasi uji: Belum tersedia',
+        'No. Sepeda 0002\nGPS: Belum terhubung\n'
+        'Lokasi GPS: Belum tersedia',
       ),
       findsOneWidget,
     );
@@ -283,6 +376,22 @@ void main() {
       findsOneWidget,
     );
     expect(bikeService.bikes, isEmpty);
+  });
+
+  testWidgets('rental marks a bike as rented', (WidgetTester tester) async {
+    final bikeService = _FakeBikeService();
+    await bikeService.addBike(name: 'Sepeda Kota', number: '0001');
+    await tester.pumpWidget(
+      MaterialApp(home: SewaSepedaScreen(bikeService: bikeService)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Simpan & Proses Sewa'));
+    await tester.tap(find.text('Simpan & Proses Sewa'));
+    await tester.pumpAndSettle();
+
+    expect(bikeService.bikes.single.status, BikeStatus.rented);
+    expect(find.text('Data Sewa\nBerhasil Disimpan!'), findsOneWidget);
   });
 
   test('builds map markers only for bikes with GPS coordinates', () {
@@ -324,8 +433,14 @@ void main() {
     WidgetTester tester,
   ) async {
     final authService = _FakeAuthService();
+    final bikeService = _FakeBikeService();
+    await bikeService.addBike(name: 'Sepeda Tersedia', number: '0001');
+    await bikeService.addBike(name: 'Sepeda Disewa', number: '0002');
+    await bikeService.setBikeStatus(bikeId: 2, status: BikeStatus.rented);
     await tester.pumpWidget(
-      MaterialApp(home: LoginScreen(authService: authService)),
+      MaterialApp(
+        home: LoginScreen(authService: authService, bikeService: bikeService),
+      ),
     );
 
     await tester.enterText(find.byType(TextFormField).at(0), 'admin');
@@ -336,6 +451,11 @@ void main() {
     expect(authService.identifier, 'admin');
     expect(authService.password, 'secure-pass');
     expect(find.text('Hello, Admin Velo'), findsOneWidget);
+    expect(find.text('Total Sepeda'), findsOneWidget);
+    expect(find.text('Available'), findsOneWidget);
+    expect(find.text('Rented'), findsOneWidget);
+    expect(find.text('2'), findsWidgets);
+    expect(find.text('1'), findsWidgets);
   });
 
   testWidgets('login shows API errors without leaving the form', (

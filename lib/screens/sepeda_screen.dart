@@ -252,6 +252,15 @@ class _SepedaScreenState extends State<SepedaScreen> {
     }
   }
 
+  Future<void> _setBikeStatus(Bike bike, BikeStatus status) async {
+    try {
+      await _bikeService.setBikeStatus(bikeId: bike.id, status: status);
+      await _loadBikes();
+    } on BikeApiException catch (error) {
+      if (mounted) _showMessage(error.message);
+    }
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -299,6 +308,7 @@ class _SepedaScreenState extends State<SepedaScreen> {
               itemCount: _bikes.length,
               itemBuilder: (context, index) {
                 final bike = _bikes[index];
+                final isAvailable = bike.status == BikeStatus.available;
                 return Card(
                   child: ListTile(
                     leading: const CircleAvatar(
@@ -306,10 +316,37 @@ class _SepedaScreenState extends State<SepedaScreen> {
                       child: Icon(Icons.pedal_bike, color: Color(0xFF2F9C89)),
                     ),
                     title: Text(bike.name),
-                    subtitle: Text(
-                      'No. Sepeda ${bike.number}\n'
-                      'GPS: ${bike.gpsCode ?? 'Belum terhubung'}\n'
-                      'Lokasi uji: ${bike.hasLocation ? '${bike.latitude}, ${bike.longitude}' : 'Belum tersedia'}',
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isAvailable
+                                ? Colors.green.shade50
+                                : Colors.orange.shade50,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            bike.status.label,
+                            style: TextStyle(
+                              color: isAvailable
+                                  ? Colors.green.shade800
+                                  : Colors.orange.shade800,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'No. Sepeda ${bike.number}\n'
+                          'GPS: ${bike.gpsCode ?? 'Belum terhubung'}\n'
+                          'Lokasi GPS: ${bike.hasLocation ? '${bike.latitude}, ${bike.longitude}' : 'Belum tersedia'}',
+                        ),
+                      ],
                     ),
                     isThreeLine: true,
                     trailing: PopupMenuButton<String>(
@@ -320,6 +357,13 @@ class _SepedaScreenState extends State<SepedaScreen> {
                             _showBikeDialog(bike: bike);
                           case 'connect_gps':
                             _showGpsDialog(bike);
+                          case 'toggle_status':
+                            _setBikeStatus(
+                              bike,
+                              bike.status == BikeStatus.available
+                                  ? BikeStatus.rented
+                                  : BikeStatus.available,
+                            );
                           case 'disconnect_gps':
                             _disconnectGps(bike);
                           case 'delete':
@@ -356,6 +400,14 @@ class _SepedaScreenState extends State<SepedaScreen> {
                               title: Text('Hapus koneksi GPS'),
                             ),
                           ),
+                        const PopupMenuItem(
+                          value: 'toggle_status',
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.swap_horiz),
+                            title: Text('Ubah status tersedia/disewa'),
+                          ),
+                        ),
                         const PopupMenuItem(
                           value: 'delete',
                           child: ListTile(
